@@ -1,0 +1,14 @@
+# Minimal environment for USING the trained SAEs (encoding, concept search).
+# Not for training or for the GraphCast/JAX steering experiments.
+name: graphcast_sae
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - torch>=2.2,<3
+      - numpy
+      - pandas
+      - pyarrow
+      - matplotlib
