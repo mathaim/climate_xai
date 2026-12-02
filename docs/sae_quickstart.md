@@ -3,22 +3,22 @@
 *Madelyn Mathai, 2026-12-01. Repo: `github.com/mathaim/climate_xai`.*
 
 We trained sparse autoencoders (SAEs) on the internal activations of GraphCast
-(Google's weather model). Each SAE breaks the model's internal state at one
-layer into **4096 concepts**. At every timestep and every grid node, each
-concept is either off (0) or on with some strength. A concept "fires" where
-its value is > 0. We found concepts for atmospheric rivers and ENSO; the goal
-here is for you to look for other phenomena. **You do not need to train
-anything, and you do not need UVA cluster access** — models and data are on
-Hugging Face.
+(Google's weather model). An SAE takes the model's internal state at one layer
+and rewrites it as 4096 learned concepts. At each timestep and grid node, a
+concept is either off (0) or on with some strength; we say it "fires" where
+its value is > 0. So far we've found concepts for atmospheric rivers and ENSO.
+The idea is to use the same models to look for other phenomena. The training
+is already done, and nothing here needs UVA cluster access: the models and
+data are on Hugging Face.
 
-## Step 0 — Access
+## Step 0 — Links
 
-- GitHub invite to `mathaim/climate_xai` (ask Madelyn), then clone it on
-  whatever machine you'll work on:
-  `git clone git@github.com:mathaim/climate_xai.git`
-- The models (`madelynmathai/graphcast_SAE`) and the activation data
-  (`madelynmathai/graphcast-sae-activations-layer8`, `...-layer15`) are public
-  on Hugging Face — no account or token needed to download.
+- Code: https://github.com/mathaim/climate_xai
+- Models: https://huggingface.co/madelynmathai/graphcast_SAE
+- Activations, layer 8 (1979–1998): https://huggingface.co/datasets/madelynmathai/graphcast-sae-activations-layer8
+- Activations, layer 15 (1979–1993): https://huggingface.co/datasets/madelynmathai/graphcast-sae-activations-layer15
+- Activations, layer 0 (partial coverage, individual files rather than monthly
+  bundles): https://huggingface.co/datasets/madelynmathai/graphcast-sae-activations-layer0
 
 ## Step 1 — Setup
 
@@ -27,40 +27,38 @@ From the repo root:
     conda env create -f configs/environment_inference.yml
     conda activate graphcast_sae
 
-Run everything **from the repo root** with `PYTHONPATH=.`.
+Run all python from inside the cloned `climate_xai` folder, with `PYTHONPATH=.`:
 
-Disk: each month of activation data is a ~10 GB download. Point the download
-cache at a disk with room before you start: `export HF_HOME=/path/with/space`.
+    cd climate_xai
+    PYTHONPATH=. python your_script.py
 
-## The files that matter
+(The imports are written as `from analysis.lib... import ...`, so python needs
+the repo root on its import path; `PYTHONPATH=.` adds the folder you are in.)
+
+One note on disk: each month of activation data is a ~10 GB download. Set
+`HF_HOME` to a disk with space before you start, since that's where the
+download cache lives: `export HF_HOME=/path/with/space`.
+
+## Relevant files
 
 | File | What it does | What you change |
 |---|---|---|
-| `analysis/lib/sae_hf.py` | Gets everything from Hugging Face. `load_sae_hf(name)` downloads and loads one SAE (~50 MB, cached); `fetch_activation_month(layer, "YYYY-MM", dest)` downloads one month of activations (~10 GB) and unpacks it; `encode_timestep(m, fmin, frng, file)` turns one activation file into its (40962 nodes × 4096 concepts) values; `node_latlon()` / `nodes_in_box(lat, lon)` give grid-node coordinates and let you select nodes by lat/lon box. | Nothing. **Do not write your own loader** — the two architectures scale their inputs differently, and getting it wrong produces plausible-looking nonsense. |
-| `analysis/lib/regions.py` | The lat/lon boxes of our 4 study regions, and the date convention (6-hourly steps, 1979-01-01 onward). | Reuse the boxes with `nodes_in_box`, or define your own. |
-| `analysis/enso/enso_final.py` | Worked example of finding concepts for a phenomenon from a **numerical index**: seasonal-mean firing per concept, correlated against the ONI El Niño index, with a significance cutoff for testing 4096 things at once. | Copy the *method*. Its input paths point at UVA storage — feed it your firing-rate table from Step 3 instead, and your phenomenon's index instead of ONI. |
-| `analysis/enso/enso_validate.py` | The validation step for the above: leave-one-year-out check that a correlation is not driven by a few years. | Same — copy the method. |
-| `analysis/census/census_effectsize.py` | Worked example of finding concepts from **event labels** (yes/no per timestep): tests "does this concept fire more during events" for all 4096 concepts. | Same — copy the method, use your event labels. |
+| `analysis/lib/sae_hf.py` | Downloads and runs the SAEs | Nothing. Don't re-implement the loading or scaling: the two architectures normalize inputs differently, and a wrong normalization still produces codes that look reasonable. |
+| `analysis/lib/regions.py` | Region boxes and date conversion | Nothing. To turn a box into grid nodes, pass its lat/lon to `nodes_in_box` in `sae_hf.py`. |
+| `analysis/enso/enso_final.py` | Correlates concepts with climate index | Read it for the approach; it won't run as-is (paths to data are hardcoded). Redo the same steps on your Step 3 table. |
+| `analysis/enso/enso_validate.py` | Leave-one-year-out correlation check | Same: read for the approach. |
 
-Everything else in the repo you can ignore for this task: `train/` and
-`extraction/` (how the models and data were made), `analysis/lib/sae_features.py`
-(same job as `sae_hf.py` but with UVA cluster paths), `nesting/` and
-`adaptedsaebench/` (paper-specific analyses), `steering/` (editing concepts
-inside GraphCast forecasts — useful later if you want to test whether a
-concept you found actually *causes* anything; ask Madelyn).
-
-## Which SAE to use
-
-Start with `matry_L8` (Matryoshka architecture, GraphCast layer 8). It is the
-best-studied one. Useful property: its 4096 concepts are ordered in nested
-tiers — indices below 256 are the broadest, most general concepts; higher
-indices are more specific. Data coverage on Hugging Face right now: layer 8
-has 1979–1998 uploaded (more coming), layer 15 has 1979–1993.
+You can ignore the rest of the repo for this task: `train/` and `extraction/`
+(how the models and data were made), `analysis/lib/sae_features.py` (same job
+as `sae_hf.py` but with UVA cluster paths), `nesting/` and `adaptedsaebench/`
+(paper-specific analyses), `steering/` (editing concepts inside GraphCast
+forecasts, which matters later if you want to test whether a concept you found
+actually causes anything; ask Madelyn).
 
 ## Step 2 — Smoke test (~15 min, mostly download time)
 
 ```python
-# PYTHONPATH=. from the repo root
+# run as: PYTHONPATH=. python smoke_test.py (from inside the climate_xai folder)
 from analysis.lib.sae_hf import load_sae_hf, fetch_activation_month, encode_timestep
 
 m, fmin, frng = load_sae_hf("matry_L8")                    # ~50 MB, cached
@@ -71,14 +69,16 @@ assert ((code > 0).sum(1) == 32).all()   # exactly 32 concepts fire per node, al
 print("concept 99 fires on", int((code[:, 99] > 0).sum()), "of 40962 nodes")
 ```
 
-Concept 99 is your positive control: it tracks atmospheric-river intensity,
-and mid-January 1997 had strong ARs, so it should fire on a large share of
-nodes. If it doesn't, something in your setup is wrong — stop and ask.
+Concept 99 tracks atmospheric rivers, so it works as a sanity check. We get
+760 nodes on this timestep. Anything in the few hundreds is right (ARs only
+cover about 2% of the globe at a time, and 99 rarely goes above ~1100 nodes).
+If you get 0 or the assert fails, something in the setup is wrong.
 
-## Step 3 — Build a table to search over
+## Step 3 — Compute concept firing rates over time
 
-You need: per timestep, per concept, how much it fires — globally and/or in a
-region you care about. Work month by month so disk use stays bounded:
+Build a table of firing rates, `rates[t, c]` = the fraction of nodes where
+concept `c` fires at timestep `t`. Work month by month to keep disk use
+bounded:
 
 ```python
 import shutil, numpy as np
@@ -91,7 +91,7 @@ for month in months:
     rates = []
     for f in files:
         code = encode_timestep(m, fmin, frng, f)
-        rates.append((code > 0).float().mean(0).numpy())    # fraction of nodes firing, (4096,)
+        rates.append((code > 0).float().mean(0).cpu().numpy())  # fraction of nodes firing, (4096,)
     np.savez(f"rates_{month}.npz", rates=np.array(rates),
              names=[p.name for p in files])                 # timestamps are in the file names
     shutil.rmtree("acts_tmp")                               # reclaim the 10 GB
@@ -99,49 +99,52 @@ for month in months:
 ```
 
 - For a regional rate instead of global, select nodes first:
-  `nodes = nodes_in_box((30, 60), [(220, 250)])` then `code[nodes]`.
-- ~120 timesteps per month; 60–80 months spread over the years is plenty to
-  find things. A GPU speeds encoding up but CPU works.
-- Save results per month, as above — if the job dies you lose one month, not
-  everything.
-- The downloaded `.tar` files also accumulate in the Hugging Face cache
-  (`HF_HOME`); delete them from there when you're done with a month.
+  `nodes = nodes_in_box((30, 60), [(220, 250)])`, then use `code[nodes]`.
+- Each month is ~120 timesteps. 60–80 months spread across the years is
+  enough to search with. A GPU speeds encoding up, but CPU works.
+- Each month's ~10 GB `.tar` also stays in the Hugging Face cache (80 months
+  ≈ 800 GB), so delete the cached tars as you go: they live under
+  `$HF_HOME/hub/datasets--madelynmathai--graphcast-sae-activations-layer8/`.
 
-## Step 4 — Scan, then validate
+With the table built, questions like "which concepts were most active in this
+period" are a few lines:
 
-Line up your months' tables into one array (timesteps × 4096) and bring the
-part only you can supply: a time series for your phenomenon — a numerical
-index (like ONI for El Niño) or yes/no event dates. Correlate every concept
-column against it (ENSO template) or compare firing during vs. outside events
-(census template). With 4096 tests, correct for multiple comparisons — the
-templates show how. Then, before believing a hit:
+```python
+import glob, numpy as np, pandas as pd
 
-- check it on held-out years (`enso_validate.py` pattern);
-- map **where** the concept fires (`node_latlon()` + the firing nodes) —
-  never judge a concept through one region's window; several "regional"
-  concepts turned out to span both hemispheres.
+files = sorted(glob.glob("rates_*.npz"))
+rates = np.vstack([np.load(f)["rates"] for f in files])            # (timesteps, 4096)
+names = np.concatenate([np.load(f)["names"] for f in files])
+when = pd.to_datetime([n.split("_t")[1][:16] for n in names], format="%Y-%m-%dT%H-%M")
 
-## Known traps
+sel = (when >= "1997-06-01") & (when < "1997-09-01")
+anom = rates[sel].mean(0) - rates.mean(0)   # activity vs each concept's long-term average
+print(np.argsort(anom)[::-1][:20])          # 20 most unusually active concepts in the window
+```
+
+Rank by the difference from the long-term average, as here, not by raw
+activity: raw rankings are dominated by the constantly-active concepts from
+the Notes section. For "most active in a region", build the Step 3 table with
+regional rates (the `nodes_in_box` bullet above) and do the same.
+
+## Step 4 — Correlate concepts with your phenomenon
+
+Stack the monthly tables into one array (timesteps × 4096) and correlate each
+concept's series `rates[:, c]` with a time series for your phenomenon, either
+an index like ONI or event dates (the ENSO scripts show the pattern). Correct
+for multiple comparisons (4096 tests). Before trusting a result, recompute it
+on held-out years (see `enso_validate.py`) and plot a global map of where the
+concept fires (`node_latlon()`); concepts that look regional can fire in both
+hemispheres.
+
+## Notes
 
 1. **Scaling:** matry inputs must be scaled with the layer's feature min/max
    before encoding; plain inputs must be passed raw. `encode_timestep`
-   handles both — which is why you use it instead of rolling your own.
-2. **File shape:** activation files can be `(40962, 1, 512)` — `encode_timestep`
-   reshapes; if you load files yourself, reshape to `(40962, 512)` first.
-3. **Stuck concepts:** a concept firing at the same nodes on ~every timestep
-   is encoding terrain (coastlines, mountains), not weather. We have a whole
-   family of these (concept 340). Check firing rate over time and seasonality
-   before claiming a phenomenon.
-4. **Tracking is not causing:** a concept can track a phenomenon perfectly
-   and still have no effect when edited inside the model (our concept 3153).
-   Word findings as "associated with" unless you've run the steering tests.
-5. Concept numbers are specific to one (architecture, layer) pair — concept
-   99 in `matry_L8` has no relation to concept 99 anywhere else.
-
-## If you do have UVA Rivanna access
-
-Everything is already on disk there (no downloads): `analysis/lib/sae_features.py`
-has the ready paths, and all atmospheric-river events 1979–2017 are
-pre-encoded through all 6 SAEs. Ask Madelyn.
-
-Questions → Madelyn.
+   handles both.
+2. **File shape:** activation files can be `(40962, 1, 512)`. Use
+   `encode_timestep()` from `sae_hf.py`, which reshapes to `(40962, 512)`
+   before passing through the SAE.
+3. **Constantly active concepts:** a concept firing at the same nodes on
+   nearly every timestep is likely encoding terrain (coastlines, mountains),
+   not weather. Check firing rate over time and seasonality.
